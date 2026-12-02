@@ -5,7 +5,13 @@ import { Product } from '@/types';
 import { Checkbox } from '@/components/ui/checkbox';
 import ProductEditDialog from '@/components/shop/ProductEditDialog';
 import { toast } from '@/components/ui/use-toast';
-import { Check, Pencil, Trash2 } from 'lucide-react';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import { Check, EllipsisVertical, Flag, Pencil, Trash2 } from 'lucide-react';
 
 import { doc, increment, updateDoc, writeBatch } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
@@ -18,6 +24,7 @@ import { RootState } from '@/app/store';
 import {
   removeCurrentShopProduct,
   restoreCurrentShopProduct,
+  setCurrentShopProductPriority,
   toggleCurrentShopProductStatus,
 } from '@/app/shop/shopSlice';
 import { cn } from '@/lib/utils';
@@ -78,6 +85,37 @@ const ProductCard: React.FC<ProductProps> = ({
     });
   }
 
+  // HU-30 — same optimistic pattern as the checkbox above: non-destructive,
+  // so no toast/confirmation on success, only a rollback + error toast if
+  // the write fails. Writes the same `priority` field the edit dialog does.
+  const isPriority = currentProduct.priority ?? false;
+
+  function toggleProductPriority() {
+    const newPriority = !isPriority;
+
+    dispatch(
+      setCurrentShopProductPriority({
+        uid: currentProduct.uid,
+        priority: newPriority,
+      })
+    );
+
+    updateDoc(productRef, { priority: newPriority }).catch(() => {
+      dispatch(
+        setCurrentShopProductPriority({
+          uid: currentProduct.uid,
+          priority: !newPriority,
+        })
+      );
+      toast({
+        variant: 'destructive',
+        title: 'Ops! Algo de errado aconteceu',
+        description:
+          'Um erro inesperado aconteceu ao mudar a prioridade do produto',
+      });
+    });
+  }
+
   // RN-24 — remove immediately, no confirmation modal (that pattern is
   // RN-25, for entities like purchases/templates, not individual items).
   // The 5s undo window + delayed Firestore commit is handled generically by
@@ -125,7 +163,14 @@ const ProductCard: React.FC<ProductProps> = ({
     // items-stretch (not items-center) — the checkbox strip stretches to
     // the card's full height. Bg stays white regardless of isDone: the
     // card itself never changes color, only the checkbox/name/metadata do.
-    <div className="flex w-full items-stretch overflow-hidden rounded-xl border border-border bg-card">
+    // HU-30 — priority items get a 3px primary left accent, visible at a
+    // glance without opening anything.
+    <div
+      className={cn(
+        'flex w-full items-stretch overflow-hidden rounded-xl border border-border bg-card',
+        isPriority && 'border-l-[3px] border-l-primary'
+      )}
+    >
       {/* Checkbox strip — a dedicated, full-height tap target (RN-09/
           RN-18), not just the 26px visual box. The whole strip is a
           <label> pointing at the checkbox, so a tap anywhere in it
@@ -184,24 +229,63 @@ const ProductCard: React.FC<ProductProps> = ({
         )}
       </div>
 
-      {!isCompletedShop && (
-        <div className="flex shrink-0 items-center gap-3.5 px-3.5 md:gap-4 md:px-4">
+      {/* HU-30 — flag + a single "⋯" menu replace the old separate
+          edit/trash icons. Each button is a 44px tall × 40px wide hit area
+          (the card's own height) around a 17px glyph, so the flag stays
+          comfortable to hit between the checkbox strip and the menu on
+          narrow phones. Read-only mode only shows a static flag, and only
+          when the item is a priority. */}
+      {isCompletedShop ? (
+        isPriority && (
+          <div className="flex shrink-0 items-center pr-3.5 text-primary">
+            <Flag className="h-[17px] w-[17px]" aria-label="Prioridade" />
+          </div>
+        )
+      ) : (
+        <div className="flex shrink-0 items-stretch pr-1">
           <button
             type="button"
-            aria-label="Editar item"
-            onClick={() => setOpenEditDialog(true)}
-            className="text-tosho-500"
+            aria-label={
+              isPriority ? 'Remover prioridade' : 'Marcar como prioridade'
+            }
+            aria-pressed={isPriority}
+            onClick={toggleProductPriority}
+            className={cn(
+              'flex min-h-11 w-10 items-center justify-center',
+              isPriority ? 'text-primary' : 'text-tosho-200'
+            )}
           >
-            <Pencil className="h-[17px] w-[17px]" />
+            <Flag className="h-[17px] w-[17px]" />
           </button>
-          <button
-            type="button"
-            aria-label="Excluir item"
-            onClick={() => removeProductWithUndo(currentProduct)}
-            className="text-tosho-500"
-          >
-            <Trash2 className="h-[17px] w-[17px]" />
-          </button>
+
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              aria-label="Mais ações"
+              className="flex min-h-11 w-10 items-center justify-center text-tosho-500"
+            >
+              <EllipsisVertical className="h-[17px] w-[17px]" />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              {/* Same edit dialog and same RN-24 undoable delete as before —
+                  only the entry point moved into this menu. */}
+              <DropdownMenuItem
+                className="cursor-pointer gap-2"
+                // Deferred a tick, same as PurchaseCard: opening the dialog
+                // while the menu is still closing fights it for focus.
+                onSelect={() => setTimeout(() => setOpenEditDialog(true), 0)}
+              >
+                <Pencil className="h-4 w-4" />
+                Editar
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                className="cursor-pointer gap-2 text-destructive focus:text-destructive"
+                onSelect={() => removeProductWithUndo(currentProduct)}
+              >
+                <Trash2 className="h-4 w-4" />
+                Excluir
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
       )}
 
