@@ -8,9 +8,16 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
-import { Form } from '@/components/ui/form';
+import {
+  Form,
+  FormControl,
+  FormField,
+  FormItem,
+  FormLabel,
+} from '@/components/ui/form';
+import { Switch } from '@/components/ui/switch';
 import ItemEditFormFields from '@/components/form/ItemEditFormFields';
-import { Loader2 } from 'lucide-react';
+import { Flag, Loader2 } from 'lucide-react';
 
 import { useForm } from 'react-hook-form';
 import { ProductEditFormSchema } from '@/utils/formValidations';
@@ -39,12 +46,19 @@ interface ProductEditDialogProps {
   onOpenChange: (open: boolean) => void;
 }
 
+// HU-30 — priority is a purchase-item-only field, so it's added here rather
+// than to ProductEditFormSchema, which TemplateItemEditDialog shares.
+const PurchaseItemEditFormSchema = ProductEditFormSchema.extend({
+  priority: z.boolean(),
+});
+
 function buildDefaultValues(product: Product) {
   return {
     name: product.name,
     quantity: product.quantity ?? '',
     category: product.category,
     description: product.description ?? '',
+    priority: product.priority ?? false,
   };
 }
 
@@ -67,8 +81,8 @@ const ProductEditDialog: React.FC<ProductEditDialogProps> = ({
 
   const [loading, setLoading] = useState(false);
 
-  const form = useForm<z.infer<typeof ProductEditFormSchema>>({
-    resolver: zodResolver(ProductEditFormSchema),
+  const form = useForm<z.infer<typeof PurchaseItemEditFormSchema>>({
+    resolver: zodResolver(PurchaseItemEditFormSchema),
     defaultValues: buildDefaultValues(product),
   });
 
@@ -92,7 +106,7 @@ const ProductEditDialog: React.FC<ProductEditDialogProps> = ({
     Array.from(new Set([...FIXED_CATEGORIES, ...categoriesInUse]))
   );
 
-  async function onSubmit(data: z.infer<typeof ProductEditFormSchema>) {
+  async function onSubmit(data: z.infer<typeof PurchaseItemEditFormSchema>) {
     try {
       setLoading(true);
       if (!user) return;
@@ -113,6 +127,8 @@ const ProductEditDialog: React.FC<ProductEditDialogProps> = ({
         // HU-07 already uses. Not a parallel validation.
         category: normalizeCategory(data.category || ''),
         description: data.description || '',
+        // HU-30 — same `priority` field the card's flag writes to.
+        priority: data.priority,
       };
 
       await updateDoc(productRef, updatedFields);
@@ -159,6 +175,32 @@ const ProductEditDialog: React.FC<ProductEditDialogProps> = ({
     <Form {...form}>
       <form onSubmit={form.handleSubmit(onSubmit)} className="w-full space-y-5">
         <ItemEditFormFields formControl={form.control} categoryOptions={categoryOptions} />
+
+        <FormField
+          control={form.control}
+          name="priority"
+          render={({ field }) => (
+            <FormItem className="flex items-center gap-3 space-y-0 border-t border-border pt-5">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-tosho-50 text-primary">
+                <Flag className="h-4 w-4" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <FormLabel className="text-sm font-medium text-foreground">
+                  Prioridade
+                </FormLabel>
+                <p className="text-xs text-tosho-text-3">
+                  Comprar nesta ida ao mercado
+                </p>
+              </div>
+              <FormControl>
+                <Switch
+                  checked={field.value}
+                  onCheckedChange={field.onChange}
+                />
+              </FormControl>
+            </FormItem>
+          )}
+        />
 
         <Button disabled={loading} type="submit" className="w-full rounded-full">
           {loading ? (

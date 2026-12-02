@@ -118,7 +118,7 @@ const CurrentShopPage: React.FC<ShopProps> = ({
         const querySnapshot = await getDocs(pendingProductsRef);
 
         querySnapshot.forEach((doc) => {
-          const { name, quantity, category, isDone, description, price } =
+          const { name, quantity, category, isDone, description, price, priority } =
             doc.data();
           const product: Product = {
             uid: doc.id,
@@ -128,6 +128,8 @@ const CurrentShopPage: React.FC<ShopProps> = ({
             isDone,
             description,
             price,
+            // HU-30 — pre-existing documents have no field: treat as false.
+            priority: priority ?? false,
           };
 
           product.isDone

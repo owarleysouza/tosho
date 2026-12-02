@@ -66,6 +66,17 @@ export const shopSlice = createSlice({
       product.isDone = isDone
       state[destinationKey].push(product)
     },
+    // HU-30 — single source of truth for an item's priority: both the card's
+    // flag and the edit dialog write through here (and to the same Firestore
+    // field), so the two entry points can never disagree. Looks in both
+    // arrays since priority is independent of isDone.
+    setCurrentShopProductPriority: (state, action: PayloadAction<{ uid: string; priority: boolean }>) => {
+      const { uid, priority } = action.payload
+      const product =
+        state.currentShopPendingProducts.find(p => p.uid === uid) ??
+        state.currentShopCartProducts.find(p => p.uid === uid)
+      if (product) product.priority = priority
+    },
     cleanStore: state => {
       state.currentShop = {}
       state.currentShopPendingProducts = []
@@ -81,6 +92,7 @@ export const {
   removeCurrentShopProduct,
   restoreCurrentShopProduct,
   toggleCurrentShopProductStatus,
+  setCurrentShopProductPriority,
   cleanStore,
 } = shopSlice.actions
 

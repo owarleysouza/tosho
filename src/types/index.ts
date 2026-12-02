@@ -6,6 +6,10 @@ export interface Product {
   description?: string;
   price?: number;
   isDone: boolean
+  // HU-30 — "buy on this trip" flag, orthogonal to category (RN-12/13/14).
+  // Optional on purpose: documents written before HU-30 have no field and
+  // are read as `false`, no migration needed.
+  priority?: boolean
 }
 
 // No `isDone`/`completed` field on purpose — a template item has no
