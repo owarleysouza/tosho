@@ -27,7 +27,7 @@ import LoadingPage from '@/pages/commom/LoadingPage';
 import { useToast } from '@/components/ui/use-toast';
 import ProductList from '@/components/shop/ProductList';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Plus, Search, X } from 'lucide-react';
+import { Flag, Plus, Search, X } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { cn } from '@/lib/utils';
@@ -65,9 +65,16 @@ const tabTriggerClassName =
 // RN-13 — sentinel for "no category filter"/"Todos", never a real category
 // name, so it can't collide with an actual category.
 const ALL_CATEGORIES = 'all';
+// HU-30 — sentinel for the "Prioridade" chip. Not a category: it filters on
+// the orthogonal `priority` field and drops the category headings.
+const PRIORITY_FILTER = '__priority__';
 
 const categoryChipClassName =
   'shrink-0 rounded-full border border-border bg-muted px-3.5 py-1 text-xs font-medium text-muted-foreground data-[state=on]:border-transparent data-[state=on]:bg-tosho-900 data-[state=on]:text-tosho-hero-fg';
+
+// Primary-tinted so it reads as "not a category" next to the others.
+const priorityChipClassName =
+  'shrink-0 gap-1.5 rounded-full border border-primary/30 bg-tosho-50 px-3.5 py-1 text-xs font-medium text-primary data-[state=on]:border-transparent data-[state=on]:bg-primary data-[state=on]:text-primary-foreground';
 
 const CurrentShopPage: React.FC<ShopProps> = ({
   shop,
@@ -248,6 +255,23 @@ const CurrentShopPage: React.FC<ShopProps> = ({
     getProducts();
   }, []);
 
+  // HU-30 — the list the chips act on (see browsableProducts below).
+  // Computed before the loading early-return so the effect can use it.
+  const priorityCount = (
+    readOnly
+      ? currentShopPendingProducts.concat(currentShopCartProducts)
+      : currentShopPendingProducts
+  ).filter((product) => product.priority).length;
+
+  // When the last priority item is unflagged (or checked off into the
+  // cart) while its filter is active, the chip disappears — fall back to
+  // "Todos" instead of stranding the user on an empty list.
+  useEffect(() => {
+    if (selectedCategory === PRIORITY_FILTER && priorityCount === 0) {
+      setSelectedCategory(ALL_CATEGORIES);
+    }
+  }, [selectedCategory, priorityCount]);
+
   if (loadingProducts) return <LoadingPage />;
 
   // RN-09 — derived from the current item lists on every render, never
@@ -275,9 +299,19 @@ const CurrentShopPage: React.FC<ShopProps> = ({
     (group) => group.category
   );
 
+  // Guard the same render the effect above fixes, so there's no one-frame
+  // flash of an empty priority list.
+  const priorityFilterActive =
+    selectedCategory === PRIORITY_FILTER && priorityCount > 0;
+
+  // Client-side over the already-loaded array — no extra Firestore query.
   const visibleProducts = getVisibleItems(browsableProducts, {
     searchTerm,
-    category: selectedCategory === ALL_CATEGORIES ? undefined : selectedCategory,
+    priorityOnly: priorityFilterActive,
+    category:
+      selectedCategory === ALL_CATEGORIES || selectedCategory === PRIORITY_FILTER
+        ? undefined
+        : selectedCategory,
   });
 
   const searchInput = browsableProducts.length > 0 && (
@@ -295,12 +329,25 @@ const CurrentShopPage: React.FC<ShopProps> = ({
   const categoryChips = browsableProducts.length > 0 && (
     <ToggleGroup
       type="single"
-      value={selectedCategory}
+      value={
+        selectedCategory === PRIORITY_FILTER && !priorityFilterActive
+          ? ALL_CATEGORIES
+          : selectedCategory
+      }
       // Radix lets you deselect the active chip in single mode, which would
       // otherwise leave an invalid empty value — fall back to "Todos".
       onValueChange={(value) => setSelectedCategory(value || ALL_CATEGORIES)}
       className="w-full justify-start gap-1.5 overflow-x-auto"
     >
+      {priorityCount > 0 && (
+        <ToggleGroupItem
+          value={PRIORITY_FILTER}
+          className={priorityChipClassName}
+        >
+          <Flag className="h-3.5 w-3.5" />
+          Prioridade · {priorityCount}
+        </ToggleGroupItem>
+      )}
       <ToggleGroupItem value={ALL_CATEGORIES} className={categoryChipClassName}>
         Todos
       </ToggleGroupItem>
@@ -324,7 +371,11 @@ const CurrentShopPage: React.FC<ShopProps> = ({
       }
     />
   ) : visibleProducts.length ? (
-    <ProductList products={visibleProducts} isCompletedShop={readOnly} />
+    <ProductList
+      products={visibleProducts}
+      isCompletedShop={readOnly}
+      grouped={!priorityFilterActive}
+    />
   ) : (
     <BlankState image={productsBlankStateSVG} title="Nenhum item encontrado" />
   );
